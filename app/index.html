@@ -555,7 +555,7 @@ body.noanim #statWheel .spin{animation:none}
 
 <script>
 /* App version: raise this with every update. It shows in Help > About. */
-const APP_VERSION="30",APP_DATE="Dec 2026";
+const APP_VERSION="31",APP_DATE="Dec 2026";
 const $=id=>document.getElementById(id);
 /* ===== TEXT TABLE =====
    All on-screen text lives in STR, by language. STR.en.ui holds the page text (keyed by data-t / data-tp),
@@ -1136,9 +1136,19 @@ async function mapStart(){$("mapShow").style.display=riding&&!S.cfg.map?"":"none
    map.touchZoomRotate.disableRotation();
    map.on("load",()=>{map.addSource("route",{type:"geojson",data:routeGeo()});map.addLayer({id:"route",type:"line",source:"route",layout:{"line-cap":"round","line-join":"round"},paint:{"line-color":"#ffd54a","line-width":5}});
     map.addSource("me",{type:"geojson",data:meGeo()});map.addLayer({id:"me",type:"circle",source:"me",paint:{"circle-radius":8,"circle-color":"#2e86ff","circle-stroke-color":"#ffffff","circle-stroke-width":3}});mapReady=true;mapDraw(true);});
-   map.on("error",()=>{if(!mapReady)$("mapMsg").textContent="The map couldn't load. Your miles are still being counted.";});
+   map.on("error",e=>{if(!mapReady)$("mapMsg").textContent="The map couldn't load. Your miles are still being counted.";else if(e&&(e.tile||e.sourceId))mapRetrySoon();});
   }catch(e){map=null;$("mapMsg").textContent=NO_MAP_MSG;return;}}
  else{map.resize();if(!mapPts.length)$("map").style.visibility="hidden";if(mapReady){mapDraw(true);if(!mapPts.length)$("mapMsg").textContent="Finding you…";}}}
+/* Map tiles that fail to download (weak signal, battery saver) are never asked for again by the map
+   library, which leaves a blank map with only the route line. Drop any failed tiles so they download again:
+   a few seconds after a failure, every 8 seconds during a ride, and when the signal or screen comes back. */
+function mapRetry(){if(!map||!mapReady||document.visibilityState==="hidden")return 0;let n=0;
+ try{const sc=map.style&&map.style.sourceCaches;for(const k in sc){const c=sc[k];for(const id in c._tiles){const t=c._tiles[id];if(t&&t.state==="errored"){c._removeTile(id);n++;}}}if(n)map.triggerRepaint();}catch(e){}return n;}
+let mapRetryT=null;function mapRetrySoon(){if(!mapRetryT)mapRetryT=setTimeout(()=>{mapRetryT=null;mapRetry();},3000);}
+setInterval(()=>{if(riding&&!paused)mapRetry();},8000);
+window.addEventListener("online",()=>mapRetry());
+/* Saves map tiles on the phone (app/sw.js) so places you've already ridden show even with no signal. */
+if("serviceWorker" in navigator&&location.protocol==="https:"){window.addEventListener("load",()=>{navigator.serviceWorker.register("sw.js").catch(()=>{});});}
 const routeGeo=()=>({type:"Feature",geometry:{type:"LineString",coordinates:mapPts.length>1?mapPts:[]}});
 const meGeo=()=>({type:"FeatureCollection",features:mapPts.length?[{type:"Feature",geometry:{type:"Point",coordinates:mapPts[mapPts.length-1]}}]:[]});
 let lastDraw=0;
@@ -1162,7 +1172,7 @@ const NP=n=>(NATIVE&&CAP.Plugins&&CAP.Plugins[n])||null;
 if(NATIVE){document.body.classList.add("native");try{localStorage.setItem("ppAndroid","1")}catch(e){}}
 else{try{if(localStorage.getItem("ppAndroid")||/; wv\)/.test(navigator.userAgent))document.body.classList.add("native");}catch(e){}}
 async function keepAwake(){if(NATIVE)return;try{wake=await navigator.wakeLock.request("screen")}catch(e){}}
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&riding&&mapPts.length)mapDraw(true);if(riding&&!paused&&document.visibilityState==="visible"&&locIsOff){stopWatch();startWatch();}if(riding&&!paused&&document.visibilityState==="visible")keepAwake();if(riding&&document.visibilityState==="hidden")saveActive();});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&riding&&mapPts.length){mapRetry();mapDraw(true);}if(riding&&!paused&&document.visibilityState==="visible"&&locIsOff){stopWatch();startWatch();}if(riding&&!paused&&document.visibilityState==="visible")keepAwake();if(riding&&document.visibilityState==="hidden")saveActive();});
 
 /* ===== RIDES ===== */
 function watchErr(e){if(paused||!riding)return;if(e.code===1){locOff();return;}toast(e.code===1?"Location is blocked. Tap the <span class=kref>?</span> button (top left), then \"It says there's a location problem.\"":"Still looking for your location. Make sure location is on.");}
@@ -1862,7 +1872,8 @@ const WHATS_NEW_26=["Location off? The app now says so and helps you turn it on,
 const WHATS_NEW_27=["Six new themes to earn: Neon Grid, Stone Age (square stone wheels!), Moon Ride, Under the Sea, Wild West and Cherry Blossom.","Themes now unlock much sooner, every so often as you earn points. Tap a locked theme in Settings to preview it and see how many points to go.","Free holiday themes: Halloween, Fourth of July, Hanukkah and Christmas. Claim each one on the Rewards tab during its holiday, and it's yours to keep."];
 const WHATS_NEW_28=["Backup files now carry a version stamp, so they'll keep working with future updates.","New step-by-step help for moving Pedal Points to a new phone, including Android to iPhone. Tap ? and search \"new phone\"."];
 const WHATS_NEW_29=["Your gas savings are back on the Ride screen, right above your points.","Themes moved to the Rewards tab, next to your trophies. Tap a locked one to preview it.","New theme to earn: Safari, with a giraffe, an elephant and a safari jeep."];
-const WHATS_NEW=["A reminder every 90 days to save a backup copy somewhere safe, like your email or Google Drive, so a lost phone never means lost points.","Long rides go easier on your battery: the map stops drawing while your screen is off and catches up when you look again."];
+const WHATS_NEW_30=["A reminder every 90 days to save a backup copy somewhere safe, like your email or Google Drive, so a lost phone never means lost points.","Long rides go easier on your battery: the map stops drawing while your screen is off and catches up when you look again."];
+const WHATS_NEW=["Fixed: the ride map could go blank (just the gold route line) on a weak signal or in battery saver mode. Missing map pieces now download again on their own.","The map now keeps a copy of streets you've already ridden, so they show even with no signal."];
 function whatsNew(){$("infoTitle").innerHTML=`<svg class=ico><use href=#i-sparkle></use></svg> What's new in version ${APP_VERSION}`;$("infoBody").innerHTML="<ul>"+WHATS_NEW.map(x=>`<li style="margin-bottom:8px">${x}</li>`).join("")+"</ul>";$("infoBox").classList.add("show");}
 
 S.streak=calcStreak();week();save();applyI18n();renderAll();applyAnim();recoverRide();

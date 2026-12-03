@@ -555,7 +555,7 @@ body.noanim #statWheel .spin{animation:none}
 
 <script>
 /* App version: raise this with every update. It shows in Help > About. */
-const APP_VERSION="31",APP_DATE="Dec 2026";
+const APP_VERSION="32",APP_DATE="Dec 2026";
 const $=id=>document.getElementById(id);
 /* ===== TEXT TABLE =====
    All on-screen text lives in STR, by language. STR.en.ui holds the page text (keyed by data-t / data-tp),
@@ -1697,10 +1697,18 @@ function cardData(){const d=shareData||{kind:"totals"},name=S.profile.name,ride=
  if(ride){const ex=[condText(d.cd)].filter(Boolean);if(d.ms&&$("shareSpeed").checked)ex.push("Top speed "+fmtS(d.ms));if(ex.length)rows.push(ex.join(" · "));}
  rows.push(`Level ${li+1} · ${LEVELS[li][1]}`);
  return{ride,label,miles,big:miles*dk()>=100?Math.round(miles*dk()).toLocaleString():(miles*dk()).toFixed(1),unit:KM()?"km":((miles>=1.05||miles<0.95)?"miles":"mile"),rows,stars:starCount()};}
+/* The share card draws the same logo as the app header (white letters, gold chainring O),
+   copied from the header's SVG so the two can never drift apart. */
+let wmkImgP=null;
+function wmkImg(){if(wmkImgP)return wmkImgP;wmkImgP=new Promise(res=>{try{const sv=document.querySelector("svg.wmk");if(!sv){res(null);return;}
+ const src=sv.outerHTML.replace(/currentColor/g,"#f3f6f1").replace(/var\(--gold\)/g,"#ffd54a").replace("<svg ",'<svg width="5737" height="950" ');
+ const im=new Image();im.onload=()=>res(im);im.onerror=()=>res(null);im.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(src);}catch(e){res(null);}});return wmkImgP;}
 async function drawCard(withRoute){
  const W=1080,H=1350,c=document.createElement("canvas");c.width=W;c.height=H;const x=c.getContext("2d");
  try{await Promise.race([Promise.all([document.fonts.load('700 80px Fredoka'),document.fonts.load('500 40px Fredoka')]),new Promise(r=>setTimeout(r,1200))]);}catch(e){}
- const F=(w,sz)=>`${w} ${sz}px Fredoka, system-ui, sans-serif`,D=cardData(),mode=sharePhoto?shareLayout:"plain";
+ const F=(w,sz)=>`${w} ${sz}px Fredoka, system-ui, sans-serif`,D=cardData(),mode=sharePhoto?shareLayout:"plain",WM=await wmkImg();
+ /* logo at (lx,ly), w wide; falls back to plain text if the logo image can't load */
+ const logo=(lx,ly,w,al,tx,ty,sz)=>{if(WM){const h=w*950/5737;x.drawImage(WM,al==="center"?lx-w/2:lx,ly,w,h);}else{x.textAlign=al;x.fillStyle="#f3f6f1";x.font=F(700,sz);x.fillText("PEDAL POINTS",tx,ty);}};
  let g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,"#1d3b4f");g.addColorStop(1,"#0f2a22");x.fillStyle=g;x.fillRect(0,0,W,H);
  const stars=(cx,cy,al)=>{if(D.stars<=0)return;const n=Math.min(D.stars,5),gap=72,w=(n-1)*gap+(D.stars>5?110:0);let x0=al==="left"?cx+30:cx-w/2;
   for(let i=0;i<n;i++){starPath(x,x0+i*gap,cy,30);x.fillStyle="#ffd54a";x.fill();}
@@ -1712,7 +1720,7 @@ async function drawCard(withRoute){
   poly([[0,74],[0,54],[50,26],[80,42],[130,12],[170,36],[210,20],[250,40],[300,28],[300,74]],"rgba(232,238,240,.9)");
   poly([[0,74],[0,49],[30,44],[60,52],[100,39],[140,52],[190,42],[230,52],[270,44],[300,50],[300,74]],"#2f5d3a");
   const wx0=226*sx,wy0=oy+13*ys;x.strokeStyle="#ffd54a";x.lineWidth=9;x.beginPath();x.arc(wx0,wy0,34,0,7);x.stroke();x.lineWidth=4;for(let i=0;i<4;i++){const a=i*Math.PI/4;x.beginPath();x.moveTo(wx0-26*Math.cos(a),wy0-26*Math.sin(a));x.lineTo(wx0+26*Math.cos(a),wy0+26*Math.sin(a));x.stroke();}
-  x.textAlign="center";x.fillStyle="#f3f6f1";x.font=F(700,96);x.fillText("PEDAL POINTS",W/2,385);
+  logo(W/2,282,720,"center",W/2,385,96);x.textAlign="center";
   x.fillStyle="#ffd54a";x.font=F(500,42);x.fillText("Pedal more. Drive less. Earn rewards.",W/2,445);
   rr(x,0,70,490,W-140,700,44);x.fillStyle="rgba(16,44,36,.92)";x.fill();x.strokeStyle="rgba(111,207,143,.7)";x.lineWidth=4;x.stroke();
   const route=withRoute&&D.ride&&lastRoute&&lastRoute.length>2;
@@ -1733,7 +1741,7 @@ async function drawCard(withRoute){
  }else if(mode==="top"){
   const PH=640;coverDraw(x,sharePhoto,0,0,W,PH,.3);
   g=x.createLinearGradient(0,PH-160,0,PH);g.addColorStop(0,"rgba(21,48,60,0)");g.addColorStop(1,"#173a44");x.fillStyle=g;x.fillRect(0,PH-160,W,160);
-  rr(x,0,40,40,420,92,46);x.fillStyle="rgba(10,30,24,.78)";x.fill();x.textAlign="left";x.fillStyle="#f3f6f1";x.font=F(700,50);x.fillText("PEDAL POINTS",72,104);
+  rr(x,0,40,40,420,92,46);x.fillStyle="rgba(10,30,24,.78)";x.fill();logo(62,56,370,"left",72,104,50);
   x.textAlign="center";x.fillStyle="#cfe9d8";x.font=F(600,38);x.fillText(D.label,W/2,715,960);
   x.fillStyle="#ffd54a";x.font=F(700,150);x.fillText(D.big,W/2,855);
   x.fillStyle="#f3f6f1";x.font=F(500,46);x.fillText(D.unit,W/2,912);
@@ -1744,7 +1752,7 @@ async function drawCard(withRoute){
   g=x.createLinearGradient(0,0,0,260);g.addColorStop(0,"rgba(0,0,0,.55)");g.addColorStop(1,"rgba(0,0,0,0)");x.fillStyle=g;x.fillRect(0,0,W,260);
   g=x.createLinearGradient(0,520,0,H);g.addColorStop(0,"rgba(8,22,18,0)");g.addColorStop(.45,"rgba(8,22,18,.78)");g.addColorStop(1,"rgba(8,22,18,.94)");x.fillStyle=g;x.fillRect(0,520,W,H-520);
   x.shadowColor="rgba(0,0,0,.6)";x.shadowBlur=14;x.textAlign="left";
-  x.fillStyle="#f3f6f1";x.font=F(700,64);x.fillText("PEDAL POINTS",60,105);x.fillStyle="#ffd54a";x.font=F(500,34);x.fillText("Pedal more. Drive less. Earn rewards.",60,152);
+  logo(46,40,480,"left",60,105,64);x.textAlign="left";x.fillStyle="#ffd54a";x.font=F(500,34);x.fillText("Pedal more. Drive less. Earn rewards.",60,152);
   x.fillStyle="#cfe9d8";x.font=F(600,38);x.fillText(D.label,60,760,960);
   x.fillStyle="#ffd54a";x.font=F(700,160);x.fillText(D.big,60,900);
   const bw=x.measureText(D.big).width;x.fillStyle="#f3f6f1";x.font=F(500,50);x.fillText(D.unit,60+bw+20,900);
@@ -1873,7 +1881,8 @@ const WHATS_NEW_27=["Six new themes to earn: Neon Grid, Stone Age (square stone 
 const WHATS_NEW_28=["Backup files now carry a version stamp, so they'll keep working with future updates.","New step-by-step help for moving Pedal Points to a new phone, including Android to iPhone. Tap ? and search \"new phone\"."];
 const WHATS_NEW_29=["Your gas savings are back on the Ride screen, right above your points.","Themes moved to the Rewards tab, next to your trophies. Tap a locked one to preview it.","New theme to earn: Safari, with a giraffe, an elephant and a safari jeep."];
 const WHATS_NEW_30=["A reminder every 90 days to save a backup copy somewhere safe, like your email or Google Drive, so a lost phone never means lost points.","Long rides go easier on your battery: the map stops drawing while your screen is off and catches up when you look again."];
-const WHATS_NEW=["Fixed: the ride map could go blank (just the gold route line) on a weak signal or in battery saver mode. Missing map pieces now download again on their own.","The map now keeps a copy of streets you've already ridden, so they show even with no signal."];
+const WHATS_NEW_31=["Fixed: the ride map could go blank (just the gold route line) on a weak signal or in battery saver mode. Missing map pieces now download again on their own.","The map now keeps a copy of streets you've already ridden, so they show even with no signal."];
+const WHATS_NEW=["Share cards now show the new Pedal Points logo with the gold chainring."];
 function whatsNew(){$("infoTitle").innerHTML=`<svg class=ico><use href=#i-sparkle></use></svg> What's new in version ${APP_VERSION}`;$("infoBody").innerHTML="<ul>"+WHATS_NEW.map(x=>`<li style="margin-bottom:8px">${x}</li>`).join("")+"</ul>";$("infoBox").classList.add("show");}
 
 S.streak=calcStreak();week();save();applyI18n();renderAll();applyAnim();recoverRide();

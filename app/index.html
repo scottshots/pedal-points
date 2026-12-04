@@ -363,7 +363,8 @@ body.noanim #statWheel .spin{animation:none}
 <div class="card"><h2><svg class=ico><use href=#i-bike></use></svg> Home screen</h2><div class="small">Choose what shows on the Ride tab.</div>
 <label class="check"><input type="checkbox" id="cShowStreak"> <span>Streak and daily tip</span></label>
 <label class="check"><input type="checkbox" id="cShowQuest"> <span>This week's quest and next reward</span></label>
-<label class="check"><input type="checkbox" id="cShowTrip"> <span>Road trip game</span></label></div>
+<label class="check"><input type="checkbox" id="cShowTrip"> <span>Road trip game</span></label>
+<label class="check"><input type="checkbox" id="cShowRecap"> <span>Weekly recap after your first ride of the week</span></label></div>
 <div class="card"><h2 data-t="phone_battery_saver"><svg class=ico><use href=#i-battery></use></svg> Phone battery saver</h2><div data-t="gps_and_keeping_the_screen" class="small">GPS and keeping the screen on use the most phone battery, and the app needs both during a ride. These extras use a little more, so turn them off to stretch your phone battery on long rides.</div>
 <label><span data-t="live_map_during_rides">Live map during rides</span> <input type="checkbox" id="cMap"></label>
 <label><span data-t="moving_pictures_bikes_flame_glowing">Moving pictures (bikes, flame, glowing buttons)</span> <input type="checkbox" id="cAnim"></label>
@@ -545,6 +546,17 @@ body.noanim #statWheel .spin{animation:none}
 <div class="overlay" id="askBox" style="z-index:2600"><div class="pop"><p id="askMsg" style="font-size:1.1em;margin:4px 0 14px"></p><div class="row"><button class="ghost" id="askNo">Cancel</button><button class="go" id="askYes">Yes</button></div></div></div>
 
 <div class="overlay" id="summary"><div class="pop"><h2 id="sumTitle">Ride complete!</h2><div class="bank" id="sumPts">0</div><div data-t="points_earned" class="small">points earned</div><div id="sumLines" style="text-align:left;margin:12px 0"></div><button data-t="share_this_ride" class="ghost" id="sumShare"><svg class=ico><use href=#i-share></use></svg> Share this ride</button><button data-t="awesome" class="big go" id="sumOk">Awesome!</button></div></div>
+<div class="overlay" id="recapBox"><div class="pop" style="border:3px solid var(--gold,#ffd54a)">
+<div class="small" id="rcWhen" style="letter-spacing:.5px;opacity:.9"></div><h2 id="rcHi" style="margin:4px 0 10px"></h2>
+<div style="background:rgba(0,0,0,.22);border-radius:16px;padding:10px 8px 12px;margin-bottom:10px"><div class="bank" id="rcMi" style="margin:0">0</div><div id="rcUnit" style="font-weight:500"></div><div id="rcSave" style="font-weight:600;color:#6fcf8f;margin-top:6px"></div></div>
+<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:10px">
+<div style="background:rgba(0,0,0,.22);border-radius:12px;padding:6px 2px"><b id="rcRides" style="font-size:1.4em;display:block">0</b><span class="small">rides</span></div>
+<div style="background:rgba(0,0,0,.22);border-radius:12px;padding:6px 2px"><b id="rcDays" style="font-size:1.4em;display:block">0</b><span class="small">days ridden</span></div>
+<div style="background:rgba(0,0,0,.22);border-radius:12px;padding:6px 2px"><b id="rcPts" style="font-size:1.4em;display:block">0</b><span class="small">points earned</span></div></div>
+<div id="rcNote" class="small" style="background:rgba(255,213,74,.13);border-radius:12px;padding:8px 10px;margin-bottom:10px;line-height:1.4"></div>
+<div style="display:flex;gap:10px"><button class="big go" id="rcShare" style="flex:1;margin:0"><svg class=ico><use href=#i-share></use></svg> Share</button>
+<button class="ghost" id="rcClose" style="flex:1;margin:0;line-height:1.1">Nice!<span style="display:block;font-size:.65em;font-weight:500;opacity:.8">(close)</span></button></div>
+</div></div>
 
 <div id="tourDim"></div>
 <div id="tourBox"><div class="small" id="tourStep"></div><p id="tourText" style="margin:6px 0 10px;font-size:1.05em"></p><div class="row"><button data-t="skip_tour" id="tourSkip" class="ghost">Skip tour</button><button id="tourNext" class="go">Next</button></div></div>
@@ -555,7 +567,7 @@ body.noanim #statWheel .spin{animation:none}
 
 <script>
 /* App version: raise this with every update. It shows in Help > About. */
-const APP_VERSION="32",APP_DATE="Dec 2026";
+const APP_VERSION="33",APP_DATE="Dec 2026";
 const $=id=>document.getElementById(id);
 /* ===== TEXT TABLE =====
    All on-screen text lives in STR, by language. STR.en.ui holds the page text (keyed by data-t / data-tp),
@@ -1273,7 +1285,32 @@ function showSummary(o){
  if(o.ev.length){setTimeout(()=>{sfx.fanfare();confetti();},1300);}else setTimeout(sfx.coin,1300);
  if(!o.manual)say(`Ride done. ${fmtD(o.miles).replace(" km"," kilometers")}, ${o.total} points.`+(o.saved?` You saved about ${usd(o.saved)} in gas.`:"")+(o.ev.length?" "+o.ev.map(x=>x.replace(/<[^>]*>/g,"").trim()).join(". "):""));
 }
-$("sumOk").onclick=()=>{sfx.click();$("summary").classList.remove("show");if(pendingBackup){pendingBackup=false;setTimeout(afterRide,400);}};
+/* ===== WEEKLY RECAP =====
+   After the first ride of a new week, a card sums up last week from the saved rides: miles, gas saved,
+   rides, days ridden and points. Skipped when last week had no rides, shown at most once a week,
+   and it can be turned off in Settings, under Home screen. Nothing leaves the phone. */
+function weekStartTs(ts){const ws=S.cfg&&S.cfg.ws===0?0:1,d=new Date(ts);d.setHours(0,0,0,0);d.setDate(d.getDate()-(d.getDay()-ws+7)%7);return d.getTime();}
+function weekShift(t,n){const d=new Date(t);d.setDate(d.getDate()+7*n);return d.getTime();}
+function weekSum(start){const end=weekShift(start,1),R=(S.rides||[]).filter(r=>r.t>=start&&r.t<end);let best=null;R.forEach(r=>{if(!best||r.mi>best.mi)best=r;});
+ return{start,rides:R.length,days:new Set(R.map(r=>new Date(r.t).toDateString())).size,mi:R.reduce((a,r)=>a+(r.mi||0),0),sv:R.reduce((a,r)=>a+(r.sv||0),0),pts:R.reduce((a,r)=>a+(r.pts||0),0),best};}
+function weekRange(st){const a=new Date(st),b=new Date(weekShift(st,1)-864e5),f=x=>x.toLocaleDateString(undefined,{month:"short",day:"numeric"});return a.getMonth()===b.getMonth()?f(a)+" – "+b.getDate():f(a)+" – "+f(b);}
+const lastWeekSum=()=>weekSum(weekShift(weekStartTs(Date.now()),-1));
+function recapDue(){return !S.cfg.hideRecap&&S.recapWk!==weekStartTs(Date.now())&&lastWeekSum().rides>0;}
+let recapData=null;
+function showRecap(w){w=w||lastWeekSum();if(!w.rides)return false;recapData=w;S.recapWk=weekStartTs(Date.now());save();
+ const pw=weekSum(weekShift(w.start,-1)),diff=w.mi-pw.mi,nm=S.profile.name;
+ $("rcWhen").textContent="YOUR WEEK · "+weekRange(w.start).toUpperCase();
+ $("rcHi").textContent=w.mi*dk()>=1?`Nice week, ${nm||"rider"}!`:`Thanks for riding, ${nm||"rider"}!`;
+ $("rcMi").textContent=dnum(w.mi);$("rcUnit").textContent=uWords()+" ridden";
+ $("rcSave").innerHTML=w.sv>0?`<svg class=ico><use href=#i-fuel></use></svg> ${usd(w.sv)} saved on gas`:"";
+ $("rcRides").textContent=w.rides;$("rcDays").textContent=w.days;$("rcPts").textContent=w.pts.toLocaleString();
+ const n=[pw.rides&&diff*dk()>=0.05?`<svg class=ico><use href=#i-flame></use></svg> <b>+${dnum(diff)} ${uWords()}</b> more than the week before.`:"Every mile counts."];
+ if(w.best&&w.rides>1)n.push(`Longest ride: ${dnum(w.best.mi)} ${uWords()} on ${new Date(w.best.t).toLocaleDateString(undefined,{weekday:"long"})}`);
+ $("rcNote").innerHTML=n.join("<br>");$("recapBox").classList.add("show");return true;}
+function recapDone(){$("recapBox").classList.remove("show");if(pendingBackup){pendingBackup=false;setTimeout(afterRide,400);}}
+$("rcClose").onclick=()=>{sfx.click();recapDone();};
+$("rcShare").onclick=()=>{const w=recapData;recapDone();if(!w)return;shareData={kind:"week",miles:w.mi,saved:w.sv,pts:w.pts,rides:w.rides,days:w.days,start:w.start};openShare("week");};
+$("sumOk").onclick=()=>{sfx.click();$("summary").classList.remove("show");if(recapDue()&&showRecap())return;if(pendingBackup){pendingBackup=false;setTimeout(afterRide,400);}};
 
 /* ===== ADD A RIDE BY HAND ===== */
 let mType="errand";
@@ -1361,7 +1398,7 @@ function hidePages(){if(pageOpen==="settings")saveCfg();document.querySelectorAl
 function closePage(){if(history.state&&history.state.page)history.back();else hidePages();}
 /* Android Back: closes an open box (or the tour) first, instead of leaving the app.
    While any box is open, one extra history step is kept so Back lands here. */
-const OV_CLOSE={askBox:"askNo",infoBox:"infoOk",checkBox:"checkOk",shareBox:"shareClose",editBox:"eCancel",summary:"sumOk",terms:"tLater",tourBox:"tourSkip"};
+const OV_CLOSE={recapBox:"rcClose",askBox:"askNo",infoBox:"infoOk",checkBox:"checkOk",shareBox:"shareClose",editBox:"eCancel",summary:"sumOk",terms:"tLater",tourBox:"tourSkip"};
 let ovGuard=false,ovSkip=false;
 function openBoxes(){const o=[...document.querySelectorAll(".overlay.show")];if($("tourBox")&&$("tourBox").style.display==="block")o.push($("tourBox"));return o.sort((a,b)=>(+getComputedStyle(a).zIndex||0)-(+getComputedStyle(b).zIndex||0));}
 function ovSync(){const t=$("tourBox"),n=document.querySelectorAll(".overlay.show").length+(t&&t.style.display==="block"?1:0);if(n&&!ovGuard){ovGuard=true;history.pushState(Object.assign({},history.state,{ov:1}),"");}else if(!n&&ovGuard){ovGuard=false;if(history.state&&history.state.ov){ovSkip=true;history.back();}}}
@@ -1597,7 +1634,7 @@ function renderStatWheel(g){const cx=170,cy=128,r=56,items=[[S.rideCount||0,"rid
   labels+=`<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="var(--line)" stroke-width="1.2" stroke-dasharray="2 2"/><circle cx="${x2.toFixed(1)}" cy="${y2.toFixed(1)}" r="2.4" fill="var(--gold)"/><text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="${anc}"><tspan class="sv" x="${tx.toFixed(1)}" dy="0">${esc(String(v))}</tspan><tspan class="sl" x="${tx.toFixed(1)}" dy="13">${esc(l)}</tspan></text>`;});
  $("statWheel").innerHTML=`<g class="spin"><circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#14231c" stroke-width="9"/><circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--gold)" stroke-width="3"/><g stroke="var(--txt)" stroke-width=".7" opacity=".55">${spokes}</g></g><circle cx="${cx}" cy="${cy}" r="21" fill="var(--card)" stroke="var(--gold)" stroke-width="2"/><text x="${cx}" y="${cy-3}" text-anchor="middle" class="sl">level</text><text x="${cx}" y="${cy+13}" text-anchor="middle" class="sv" style="font-size:17px">${levelOf(S.total)+1}</text>${labels}`;}
 function renderStats(){renderRecent();const g=S.carMiles*gasPerMile();renderStatWheel(g);
- $("stats").innerHTML=[["<svg class=ico><use href=#i-fuel></use></svg> Approximate gas money saved",usd(g)],["<svg class=ico><use href=#i-gift></use></svg> Reward value earned (lifetime)",usd(S.total*ptVal())],["<svg class=ico><use href=#i-bike></use></svg> Lifetime "+uWords()+" (all rides)",dnum(S.miles)],["<svg class=ico><use href=#i-cart></use></svg> Errand "+uWords()+" (car "+uWords()+" replaced)",dnum(S.carMiles)],["<svg class=ico><use href=#i-tree></use></svg> Leisure "+uWords(),dnum(Math.max(0,S.miles-S.carMiles))],["<svg class=ico><use href=#i-flag></use></svg> Total rides",S.rideCount||0],["<svg class=ico><use href=#i-receipt></use></svg> Errand rides",S.errands],["<svg class=ico><use href=#i-flame></use></svg> Riding streak",calcStreak()+" day(s)"],["<svg class=ico><use href=#i-wave></use></svg> Check-in streak",checkStreak()+" day(s)"],["<svg class=ico><use href=#i-gstar></use></svg> Road trip games finished (gold stars)",starCount()],["<svg class=ico><use href=#i-star></use></svg> Lifetime points",S.total],["<svg class=ico><use href=#i-coins></use></svg> Points in the bank",S.bank]].map(([a,b])=>`<div class="lvl" style="margin:9px 0"><span>${a}</span><b>${b}</b></div>`).join("");
+ const LW=lastWeekSum();$("stats").innerHTML=(LW.rides?`<div class="lvl" style="margin:9px 0;cursor:pointer" onclick="sfx.click();showRecap()" role="button" tabindex="0"><span><svg class=ico><use href=#i-calendar></use></svg> Last week (tap for your recap)</span><b>${dnum(LW.mi)} ${uShort()}${LW.sv>0?" · "+usd(LW.sv):""}</b></div>`:"")+[["<svg class=ico><use href=#i-fuel></use></svg> Approximate gas money saved",usd(g)],["<svg class=ico><use href=#i-gift></use></svg> Reward value earned (lifetime)",usd(S.total*ptVal())],["<svg class=ico><use href=#i-bike></use></svg> Lifetime "+uWords()+" (all rides)",dnum(S.miles)],["<svg class=ico><use href=#i-cart></use></svg> Errand "+uWords()+" (car "+uWords()+" replaced)",dnum(S.carMiles)],["<svg class=ico><use href=#i-tree></use></svg> Leisure "+uWords(),dnum(Math.max(0,S.miles-S.carMiles))],["<svg class=ico><use href=#i-flag></use></svg> Total rides",S.rideCount||0],["<svg class=ico><use href=#i-receipt></use></svg> Errand rides",S.errands],["<svg class=ico><use href=#i-flame></use></svg> Riding streak",calcStreak()+" day(s)"],["<svg class=ico><use href=#i-wave></use></svg> Check-in streak",checkStreak()+" day(s)"],["<svg class=ico><use href=#i-gstar></use></svg> Road trip games finished (gold stars)",starCount()],["<svg class=ico><use href=#i-star></use></svg> Lifetime points",S.total],["<svg class=ico><use href=#i-coins></use></svg> Points in the bank",S.bank]].map(([a,b])=>`<div class="lvl" style="margin:9px 0"><span>${a}</span><b>${b}</b></div>`).join("");
  $("levels").innerHTML=LEVELS.map(([p,n],i)=>{const got=S.total>=p;return `<div class="lvl" style="margin:8px 0;${got?"":"opacity:.5"}"><span>${got?"<svg class=ico><use href=#i-star></use></svg>":"<svg class=ico><use href=#i-lock></use></svg>"} ${i+1}. ${n}</span><span class="small">${p} pts</span></div>`}).join("");}
 const goalT=()=>["rides","days"].includes(S.cfg.goalT)?S.cfg.goalT:"miles";
 function goalVal(w){w=w||week();const t=goalT();return t==="rides"?(w.rides||0):t==="days"?w.days.length:(w.miles||0);}
@@ -1614,14 +1651,14 @@ function renderAll(){setCxText();applyTheme();renderHoliday();renderHeader();ren
 async function cash(i){const p=S.prizes[i];if(!p)return;const[n,d]=p,c=cost(d);if(S.bank>=c&&await ask(`Spend ${c} points on ${n}? You buy it yourself, with the money you've saved on gas. Pedal Points doesn't pay for prizes.`,"Redeem")){S.bank-=c;S.cashed=S.cashed||[];S.cashed.unshift({n,d,c,t:Date.now()});if(S.cashed.length>300)S.cashed.length=300;save();renderAll();sfx.coin();confetti();showUndo(`Enjoy your ${pIcon(n)} ${esc(n)}! <svg class=ico><use href=#i-sparkle></use></svg>`);}}
 
 /* ===== SETTINGS ===== */
-function renderSettings(){$("cName").value=S.profile.name||"";bikeBtns();$("cMpg").value=S.cfg.mpg;$("cGas").value=S.cfg.gas;$("cBoost").value=S.cfg.boost;$("cClassic").value=classicX();$("cDist").value=S.cfg.dist;$("cFuel").value=S.cfg.fuel;$("cTemp").value=S.cfg.temp;$("cCur").value=S.cfg.cur;if($("cCur").value!==S.cfg.cur){const o=document.createElement("option");o.value=o.textContent=S.cfg.cur;$("cCur").appendChild(o);$("cCur").value=S.cfg.cur;}$("cAnn").value=String(S.cfg.announce);$("cVoice").value=S.cfg.voice?"1":"0";$("cSound").checked=!!S.cfg.sound;$("cLights").checked=!!S.cfg.lights;$("cMap").checked=!!S.cfg.map;$("cAnim").checked=!!S.cfg.anim;$("cLblE").value=S.cfg.lblE||"";$("cLblL").value=S.cfg.lblL||"";goalUI();$("cWs").value=S.cfg.ws===0?"0":"1";$("cShowStreak").checked=!S.cfg.hideStreak;$("cShowQuest").checked=!S.cfg.hideQuest;$("cShowTrip").checked=!S.cfg.hideTrip;themePick();condEdit();editList();}
+function renderSettings(){$("cName").value=S.profile.name||"";bikeBtns();$("cMpg").value=S.cfg.mpg;$("cGas").value=S.cfg.gas;$("cBoost").value=S.cfg.boost;$("cClassic").value=classicX();$("cDist").value=S.cfg.dist;$("cFuel").value=S.cfg.fuel;$("cTemp").value=S.cfg.temp;$("cCur").value=S.cfg.cur;if($("cCur").value!==S.cfg.cur){const o=document.createElement("option");o.value=o.textContent=S.cfg.cur;$("cCur").appendChild(o);$("cCur").value=S.cfg.cur;}$("cAnn").value=String(S.cfg.announce);$("cVoice").value=S.cfg.voice?"1":"0";$("cSound").checked=!!S.cfg.sound;$("cLights").checked=!!S.cfg.lights;$("cMap").checked=!!S.cfg.map;$("cAnim").checked=!!S.cfg.anim;$("cLblE").value=S.cfg.lblE||"";$("cLblL").value=S.cfg.lblL||"";goalUI();$("cWs").value=S.cfg.ws===0?"0":"1";$("cShowStreak").checked=!S.cfg.hideStreak;$("cShowQuest").checked=!S.cfg.hideQuest;$("cShowTrip").checked=!S.cfg.hideTrip;$("cShowRecap").checked=!S.cfg.hideRecap;themePick();condEdit();editList();}
 function bikeBtns(){$("bE").className=S.cfg.bike==="ebike"?"on":"";$("bC").className=S.cfg.bike==="classic"?"on":"";}
 $("bE").onclick=()=>{sfx.click();S.cfg.bike="ebike";save();bikeBtns();renderRide();};
 $("bC").onclick=()=>{sfx.click();S.cfg.bike="classic";save();bikeBtns();renderRide();};
 $("cFuel").addEventListener("change",()=>{const o=fu(),n=FUEL[$("cFuel").value]||FUEL.mpg,mUS=o.toUS(+$("cMpg").value||o.def),pug=o.vol==="gallon"?(+$("cGas").value||o.price):(+$("cGas").value||o.price)*3.785411784;
  S.cfg.fuel=$("cFuel").value;$("cMpg").value=(+n.fromUS(mUS).toFixed(1));$("cGas").value=(+(n.vol==="gallon"?pug:pug/3.785411784).toFixed(2));saveCfg(true);});
-function saveCfg(quiet){S.profile.name=$("cName").value.trim().slice(0,20);S.cfg.lblE=$("cLblE").value.trim().slice(0,24);S.cfg.lblL=$("cLblL").value.trim().slice(0,24);S.cfg.goalT=$("cGoalT").value;{const g=+$("cGoal").value;S.cfg.goal=g>0&&isFinite(g)?(S.cfg.goalT==="miles"?g/dk():Math.round(g)):0;}{const old=weekId();S.cfg.ws=$("cWs").value==="0"?0:1;if(S.week&&S.week.id===old)S.week.id=weekId();}S.cfg.hideStreak=!$("cShowStreak").checked;S.cfg.hideQuest=!$("cShowQuest").checked;S.cfg.hideTrip=!$("cShowTrip").checked;S.cfg.dist=$("cDist").value;S.cfg.temp=$("cTemp").value;S.cfg.cur=$("cCur").value;S.cfg.mpg=+$("cMpg").value||fu().def;S.cfg.gas=+$("cGas").value||fu().price;S.cfg.boost=+$("cBoost").value||1;{const v=+$("cClassic").value;S.cfg.classicX=v>=1&&v<=3?v:(v>3?3:1.5);}S.cfg.announce=+$("cAnn").value;S.cfg.voice=$("cVoice").value==="1";S.cfg.sound=$("cSound").checked;S.cfg.lights=$("cLights").checked;S.cfg.map=$("cMap").checked;S.cfg.anim=$("cAnim").checked;save();applyI18n();renderAll();applyAnim();toast(quiet?"Saved <svg class=ico><use href=#i-check></use></svg>":"Settings saved <svg class=ico><use href=#i-check></use></svg>");}
-["cName","cLblE","cLblL","cGoal","cWs","cShowStreak","cShowQuest","cShowTrip","cMpg","cGas","cBoost","cClassic","cDist","cTemp","cCur","cAnn","cVoice","cSound","cLights","cMap","cAnim"].forEach(id=>$(id).addEventListener("change",()=>saveCfg(true)));
+function saveCfg(quiet){S.profile.name=$("cName").value.trim().slice(0,20);S.cfg.lblE=$("cLblE").value.trim().slice(0,24);S.cfg.lblL=$("cLblL").value.trim().slice(0,24);S.cfg.goalT=$("cGoalT").value;{const g=+$("cGoal").value;S.cfg.goal=g>0&&isFinite(g)?(S.cfg.goalT==="miles"?g/dk():Math.round(g)):0;}{const old=weekId();S.cfg.ws=$("cWs").value==="0"?0:1;if(S.week&&S.week.id===old)S.week.id=weekId();}S.cfg.hideStreak=!$("cShowStreak").checked;S.cfg.hideQuest=!$("cShowQuest").checked;S.cfg.hideTrip=!$("cShowTrip").checked;S.cfg.hideRecap=!$("cShowRecap").checked;S.cfg.dist=$("cDist").value;S.cfg.temp=$("cTemp").value;S.cfg.cur=$("cCur").value;S.cfg.mpg=+$("cMpg").value||fu().def;S.cfg.gas=+$("cGas").value||fu().price;S.cfg.boost=+$("cBoost").value||1;{const v=+$("cClassic").value;S.cfg.classicX=v>=1&&v<=3?v:(v>3?3:1.5);}S.cfg.announce=+$("cAnn").value;S.cfg.voice=$("cVoice").value==="1";S.cfg.sound=$("cSound").checked;S.cfg.lights=$("cLights").checked;S.cfg.map=$("cMap").checked;S.cfg.anim=$("cAnim").checked;save();applyI18n();renderAll();applyAnim();toast(quiet?"Saved <svg class=ico><use href=#i-check></use></svg>":"Settings saved <svg class=ico><use href=#i-check></use></svg>");}
+["cName","cLblE","cLblL","cGoal","cWs","cShowStreak","cShowQuest","cShowTrip","cShowRecap","cMpg","cGas","cBoost","cClassic","cDist","cTemp","cCur","cAnn","cVoice","cSound","cLights","cMap","cAnim"].forEach(id=>$(id).addEventListener("change",()=>saveCfg(true)));
 function goalUI(){const t=goalT();$("cGoalT").value=t;$("goalTMiles").textContent=uWords().charAt(0).toUpperCase()+uWords().slice(1);$("goalLbl").textContent="Weekly goal ("+(t==="miles"?uWords():t==="rides"?"rides":"days")+")";$("cGoal").value=S.cfg.goal?(t==="miles"?Math.round(S.cfg.goal*dk()):S.cfg.goal):0;}
 $("cDist").addEventListener("change",goalUI);
 $("cGoalT").addEventListener("change",()=>{const t=$("cGoalT").value,had=+$("cGoal").value>0;S.cfg.goalT=t;if(had)$("cGoal").value=t==="miles"?Math.round(25*dk()):t==="rides"?4:3;saveCfg(true);goalUI();});
@@ -1688,6 +1725,9 @@ function starPath(x,cx,cy,R){x.beginPath();for(let i=0;i<10;i++){const a=-Math.P
 let sharePhoto=null,shareLayout="top";
 function coverDraw(x,img,dx,dy,dw,dh,bias){const sc=Math.max(dw/img.width,dh/img.height),sw=dw/sc,sh=dh/sc;x.drawImage(img,(img.width-sw)/2,(img.height-sh)*(bias==null?.5:bias),sw,sh,dx,dy,dw,dh);}
 function cardData(){const d=shareData||{kind:"totals"},name=S.profile.name,ride=d.kind==="ride";
+ if(d.kind==="week"){const rows=[];if(d.saved>0)rows.push(`About ${usd(d.saved)} in gas saved`);
+  rows.push(`${d.rides} ride${d.rides==1?"":"s"} · ${d.days} day${d.days==1?"":"s"} · ${d.pts.toLocaleString()} points`);const li=levelOf(S.total);rows.push(`Level ${li+1} · ${LEVELS[li][1]}`);
+  return{ride:false,label:(name?`${name.toUpperCase()}'S WEEK`:"MY WEEK")+" · "+weekRange(d.start).toUpperCase(),miles:d.miles,big:(d.miles*dk()).toFixed(1),unit:uWords(),rows,stars:0};}
  const today=!d.t||new Date(d.t).toDateString()===new Date().toDateString();
  const whoRide=name?`${name.toUpperCase()}'S RIDE`:"MY RIDE",when=today?"":" · "+new Date(d.t).toLocaleDateString(undefined,{month:"short",day:"numeric"}).toUpperCase();
  const label=ride?(today&&!name?"TODAY'S RIDE":whoRide+when):(name?`${name.toUpperCase()}'S TOTALS`:"MY TOTALS");
@@ -1781,6 +1821,7 @@ $("layBg").onclick=()=>{sfx.click();shareLayout="bg";refreshShare();};
 async function copyCaption(quiet){try{await navigator.clipboard.writeText(shareCaption());if(!quiet)toast("Caption copied. Paste it into your post.");return true;}catch(e){if(!quiet)toast("Couldn't copy here. Type a caption in your post instead.");return false;}}
 $("shareCopy").onclick=()=>{sfx.click();copyCaption();};
 function shareCaption(){const d=shareData||{kind:"totals"};
+ if(d.kind==="week")return d.saved>0?`My week on the bike: ${fmtD(d.miles)} and about ${usd(d.saved)} in gas saved by riding instead of driving. Tracking it with Pedal Points: ${SITE_URL}`:`My week on the bike: ${fmtD(d.miles)} over ${d.rides} ride${d.rides==1?"":"s"}. Tracking it with Pedal Points: ${SITE_URL}`;
  if(d.kind==="ride"){const td=!d.t||new Date(d.t).toDateString()===new Date().toDateString();return d.saved>0?`Rode my bike instead of driving${td?" today":""}: ${fmtD(d.miles)} and about ${usd(d.saved)} in gas saved. Tracking it with Pedal Points: ${SITE_URL}`:`Got out for a ${KM()?dnum(d.miles)+" km":d.miles.toFixed(1)+"-mile"} bike ride${td?" today":""}. Tracking it with Pedal Points: ${SITE_URL}`;}
  return `I've ridden ${fmtD(S.miles)} and saved about ${usd(S.carMiles*gasPerMile())} in gas by biking instead of driving. Tracking it with Pedal Points: ${SITE_URL}`;}
 /* Installed app: Android's web view can't download files or use the web share menu, so the
@@ -1882,7 +1923,8 @@ const WHATS_NEW_28=["Backup files now carry a version stamp, so they'll keep wor
 const WHATS_NEW_29=["Your gas savings are back on the Ride screen, right above your points.","Themes moved to the Rewards tab, next to your trophies. Tap a locked one to preview it.","New theme to earn: Safari, with a giraffe, an elephant and a safari jeep."];
 const WHATS_NEW_30=["A reminder every 90 days to save a backup copy somewhere safe, like your email or Google Drive, so a lost phone never means lost points.","Long rides go easier on your battery: the map stops drawing while your screen is off and catches up when you look again."];
 const WHATS_NEW_31=["Fixed: the ride map could go blank (just the gold route line) on a weak signal or in battery saver mode. Missing map pieces now download again on their own.","The map now keeps a copy of streets you've already ridden, so they show even with no signal."];
-const WHATS_NEW=["Share cards now show the new Pedal Points logo with the gold chainring."];
+const WHATS_NEW_32=["Share cards now show the new Pedal Points logo with the gold chainring."];
+const WHATS_NEW=["New weekly recap: after your first ride of a new week, see last week's miles, gas money saved, rides and points, and share it with one tap. Turn it off in Settings, under Home screen.","Tap \"Last week\" on the Stats tab to see your recap again."];
 function whatsNew(){$("infoTitle").innerHTML=`<svg class=ico><use href=#i-sparkle></use></svg> What's new in version ${APP_VERSION}`;$("infoBody").innerHTML="<ul>"+WHATS_NEW.map(x=>`<li style="margin-bottom:8px">${x}</li>`).join("")+"</ul>";$("infoBox").classList.add("show");}
 
 S.streak=calcStreak();week();save();applyI18n();renderAll();applyAnim();recoverRide();
